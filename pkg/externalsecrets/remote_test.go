@@ -19,12 +19,15 @@ func TestRemoteControllerValues(t *testing.T) {
 		NamespaceOverride string                         `json:"namespaceOverride"`
 		InstallCRDs       bool                           `json:"installCRDs"`
 		Webhook           struct{ Create bool }          `json:"webhook"`
+		ServiceAccount    struct{ Automount *bool }      `json:"serviceAccount"`
 	}
 	require.NoError(t, json.Unmarshal(result.Raw, &got))
 	require.Equal(t, 2, got.ReplicaCount)
 	require.Equal(t, "tenant", got.NamespaceOverride)
 	require.False(t, got.InstallCRDs)
 	require.False(t, got.Webhook.Create)
+	require.NotNil(t, got.ServiceAccount.Automount)
+	require.False(t, *got.ServiceAccount.Automount)
 	require.Len(t, got.ExtraEnv, 2)
 	require.Equal(t, "KEEP", got.ExtraEnv[0].Name)
 	require.Equal(t, "/etc/open-control-plane/mcp/kubeconfig", got.ExtraEnv[1].Value)

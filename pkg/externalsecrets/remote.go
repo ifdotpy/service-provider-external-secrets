@@ -142,6 +142,9 @@ func ConfigureRemoteMCPControllers(values *apiextensionsv1.JSON, secret, namespa
 	if err := disableLocalAPIServices(root); err != nil {
 		return nil, err
 	}
+	if err := disableServiceAccountAutomount(root); err != nil {
+		return nil, err
+	}
 	if err := setCredentialAnnotation(root, hash); err != nil {
 		return nil, err
 	}
@@ -203,6 +206,19 @@ func disableLocalAPIServices(root map[string]json.RawMessage) error {
 		settings["create"] = json.RawMessage("false")
 		root[name], _ = json.Marshal(settings)
 	}
+	return nil
+}
+
+func disableServiceAccountAutomount(root map[string]json.RawMessage) error {
+	serviceAccount := map[string]json.RawMessage{}
+	if err := decodeValue(root, "serviceAccount", &serviceAccount); err != nil {
+		return err
+	}
+	if serviceAccount == nil {
+		serviceAccount = map[string]json.RawMessage{}
+	}
+	serviceAccount["automount"] = json.RawMessage("false")
+	root["serviceAccount"], _ = json.Marshal(serviceAccount)
 	return nil
 }
 

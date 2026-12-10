@@ -152,12 +152,22 @@ func (r *ExternalSecretsOperatorReconciler) createObjectManager(ctx context.Cont
 	controllerCluster := mcpCluster
 	var credential, remoteNamespace objectmanager.Object
 	if controllersOnPlatform {
-		if err := r.configureRemoteVersion(ctx, obj.DeletionTimestamp.IsZero(), &esoVersion, tenantNamespace, clusters.MCPAccessSecretKey); err != nil {
+		for _, imagePullSecret := range helmValues.Global.ImagePullSecrets {
+			if imagePullSecret.Name == externalsecrets.RemoteCredentialName {
+				return nil, fmt.Errorf("imagePullSecret %q collides with reserved MCP credential secret name", imagePullSecret.Name)
+			}
+		}
+		credBytes, err := r.configureRemoteVersion(ctx, obj.DeletionTimestamp.IsZero(), &esoVersion, tenantNamespace, clusters.MCPAccessSecretKey)
+		if err != nil {
 			return nil, err
 		}
 		controllerCluster = platformCluster
 		remoteNamespace = externalsecrets.ManageNamespace(mcpCluster, tenantNamespace)
-		credential = externalsecrets.ManageMCPCredential(controllerCluster, r.PlatformCluster.Client(), clusters.MCPAccessSecretKey)
+		if len(credBytes) > 0 {
+			credential = externalsecrets.ManageMCPCredentialBytes(controllerCluster, credBytes)
+		} else {
+			credential = externalsecrets.ManageMCPCredential(controllerCluster, r.PlatformCluster.Client(), clusters.MCPAccessSecretKey)
+		}
 	}
 	// sync image pull secrets from platform cluster to controller cluster
 	err = r.manageImagePullSecrets(platformCluster, controllerCluster, helmValues, externalSecretsNamespace)
@@ -168,6 +178,9 @@ func (r *ExternalSecretsOperatorReconciler) createObjectManager(ctx context.Cont
 	prefixedChartPullSecret, err := r.manageChartPullSecret(platformCluster, esoVersion, tenantNamespace)
 	if err != nil {
 		return nil, err
+	}
+	if controllersOnPlatform && prefixedChartPullSecret == externalsecrets.RemoteCredentialName {
+		return nil, fmt.Errorf("chartPullSecret %q collides with reserved MCP credential secret name %q", esoVersion.ChartPullSecret, externalsecrets.RemoteCredentialName)
 	}
 	if controllersOnPlatform {
 		externalsecrets.ManageRemoteHelmRelease(externalsecrets.RemoteHelmReleaseParams{
@@ -214,14 +227,11 @@ func (r *ExternalSecretsOperatorReconciler) createObjectManager(ctx context.Cont
 	}
 
 	platformSecretCleaner := secret.NewCleaner(platformCluster, pc.Name, tenantNamespace, platformSecretsToKeep)
-	controllerSecretsToKeep := helmValues.Global.ImagePullSecrets
-	if controllersOnPlatform {
-		controllerSecretsToKeep = platformSecretsToKeep
-	}
-	controlPlaneSecretCleaner := secret.NewCleaner(controllerCluster, pc.Name, externalSecretsNamespace, controllerSecretsToKeep)
-
 	mgr.AddCleaner(platformSecretCleaner)
-	mgr.AddCleaner(controlPlaneSecretCleaner)
+	if !controllersOnPlatform {
+		controlPlaneSecretCleaner := secret.NewCleaner(controllerCluster, pc.Name, externalSecretsNamespace, helmValues.Global.ImagePullSecrets)
+		mgr.AddCleaner(controlPlaneSecretCleaner)
+	}
 
 	return mgr, nil
 }
@@ -287,15 +297,16 @@ func installationNamespace(defaultNamespace, override, tenantNamespace string, o
 	return defaultNamespace
 }
 
-func (r *ExternalSecretsOperatorReconciler) configureRemoteVersion(ctx context.Context, active bool, version *apiv1alpha1.ExternalSecretsVersion, namespace string, key client.ObjectKey) error {
+func (r *ExternalSecretsOperatorReconciler) configureRemoteVersion(ctx context.Context, active bool, version *apiv1alpha1.ExternalSecretsVersion, namespace string, key client.ObjectKey) ([]byte, error) {
+	var data []byte
 	hash := ""
 	var err error
 	if active {
-		_, hash, err = remoteplacement.ReadCredential(ctx, r.PlatformCluster.Client(), key)
+		data, hash, err = remoteplacement.ReadCredential(ctx, r.PlatformCluster.Client(), key)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	version.HelmValues, err = externalsecrets.ConfigureRemoteMCPControllers(version.HelmValues, externalsecrets.RemoteCredentialName, namespace, hash)
-	return err
+	return data, err
 }
