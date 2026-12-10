@@ -18,7 +18,6 @@ package controller
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"reflect"
@@ -37,31 +36,13 @@ import (
 	ctrlerrors "github.com/openmcp-project/controller-utils/pkg/errors"
 	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider"
 	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/clusteraccess"
+	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 
 	apiv1alpha1 "github.com/openmcp-project/service-provider-external-secrets/api/v1alpha1"
 	"github.com/openmcp-project/service-provider-external-secrets/pkg/externalsecrets"
 )
 
 const conditionReasonError = "ReconcileError"
-
-// Placement selects where the managed service controllers are installed.
-type Placement string
-
-const (
-	// PlacementMCP installs the service controllers on the managed control plane.
-	PlacementMCP Placement = "mcp"
-	// PlacementPlatform installs the service controllers on the existing platform cluster.
-	// The controllers use the MCP access credential as their kubeconfig.
-	PlacementPlatform Placement = "platform"
-)
-
-// Validate checks whether the controller cluster value is supported.
-func (c Placement) Validate() error {
-	if c != PlacementMCP && c != PlacementPlatform {
-		return fmt.Errorf("service controller cluster must be %q or %q, got %q", PlacementMCP, PlacementPlatform, c)
-	}
-	return nil
-}
 
 // ErrManagedResources is an end-user facing error if errors are present inside ExternalSecretsOperator.Status.ManagedResources
 var ErrManagedResources = errors.New("resources contain reconcile errors")
@@ -74,7 +55,7 @@ type ExternalSecretsOperatorReconciler struct {
 	PlatformCluster *clusters.Cluster
 	// PodNamespace is the namespace where this controller is deployed in.
 	PodNamespace string
-	Placement    Placement
+	Placement    remoteplacement.Placement
 }
 
 // CreateOrUpdate is called on every add or update event
@@ -158,7 +139,7 @@ func (r *ExternalSecretsOperatorReconciler) createObjectManager(ctx context.Cont
 		return nil, fmt.Errorf("failed to extract helm values: %w", err)
 	}
 	platformCluster := externalsecrets.NewManagedCluster(r.PlatformCluster, r.PlatformCluster.RESTConfig(), tenantNamespace, externalsecrets.PlatformCluster)
-	controllersOnPlatform := r.Placement == PlacementPlatform
+	controllersOnPlatform := r.Placement.IsPlatform()
 	externalSecretsNamespace := installationNamespace(externalsecrets.DefaultNamespace, helmValues.NamespaceOverride, tenantNamespace, controllersOnPlatform)
 	mcpCluster := externalsecrets.NewManagedCluster(clusters.MCPCluster, clusters.MCPCluster.RESTConfig(), externalSecretsNamespace, externalsecrets.ManagedControlPlane)
 	controllerCluster := mcpCluster
@@ -227,18 +208,6 @@ func (r *ExternalSecretsOperatorReconciler) createObjectManager(ctx context.Cont
 	return mgr, nil
 }
 
-func (r *ExternalSecretsOperatorReconciler) mcpCredentialHash(ctx context.Context, key client.ObjectKey) (string, error) {
-	secret := &corev1.Secret{}
-	if err := r.PlatformCluster.Client().Get(ctx, key, secret); err != nil {
-		return "", fmt.Errorf("failed to read MCP access credential: %w", err)
-	}
-	kubeconfig, ok := secret.Data["kubeconfig"]
-	if !ok || len(kubeconfig) == 0 {
-		return "", fmt.Errorf("MCP access credential %s does not contain kubeconfig", key)
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(kubeconfig)), nil
-}
-
 func selectExternalSecretsVersion(requestedVersion string, pc *apiv1alpha1.ProviderConfig) (apiv1alpha1.ExternalSecretsVersion, error) {
 	for _, configVersion := range pc.Spec.Versions {
 		if configVersion.Version == requestedVersion {
@@ -303,7 +272,7 @@ func (r *ExternalSecretsOperatorReconciler) configureRemoteVersion(ctx context.C
 	hash := ""
 	var err error
 	if active {
-		hash, err = r.mcpCredentialHash(ctx, key)
+		_, hash, err = remoteplacement.ReadCredential(ctx, r.PlatformCluster.Client(), key)
 		if err != nil {
 			return err
 		}

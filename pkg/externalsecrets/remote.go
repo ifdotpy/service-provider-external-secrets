@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
@@ -72,14 +73,14 @@ func setRemotePodValues(root map[string]json.RawMessage, secret string) error {
 			return err
 		}
 	}
-	volumes = slices.DeleteFunc(volumes, func(v corev1.Volume) bool { return v.Name == "mcp-kubeconfig" })
-	volumes = append(volumes, corev1.Volume{Name: "mcp-kubeconfig", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secret, Items: []corev1.KeyToPath{{Key: "kubeconfig", Path: "kubeconfig"}}}}})
+	volumes = slices.DeleteFunc(volumes, func(v corev1.Volume) bool { return v.Name == remoteplacement.KubeconfigVolumeName })
+	volumes = append(volumes, corev1.Volume{Name: remoteplacement.KubeconfigVolumeName, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: secret, Items: []corev1.KeyToPath{{Key: remoteplacement.KubeconfigSecretKey, Path: remoteplacement.KubeconfigSecretKey}}}}})
 	mounts = slices.DeleteFunc(mounts, func(v corev1.VolumeMount) bool {
-		return v.Name == "mcp-kubeconfig" || v.MountPath == "/etc/open-control-plane/mcp"
+		return v.Name == remoteplacement.KubeconfigVolumeName || v.MountPath == remoteplacement.KubeconfigMountPath
 	})
-	mounts = append(mounts, corev1.VolumeMount{Name: "mcp-kubeconfig", MountPath: "/etc/open-control-plane/mcp", ReadOnly: true})
+	mounts = append(mounts, corev1.VolumeMount{Name: remoteplacement.KubeconfigVolumeName, MountPath: remoteplacement.KubeconfigMountPath, ReadOnly: true})
 	env = slices.DeleteFunc(env, func(v corev1.EnvVar) bool { return v.Name == "KUBECONFIG" })
-	env = append(env, corev1.EnvVar{Name: "KUBECONFIG", Value: "/etc/open-control-plane/mcp/kubeconfig"})
+	env = append(env, corev1.EnvVar{Name: "KUBECONFIG", Value: remoteplacement.KubeconfigFilePath})
 	root["extraVolumes"], _ = json.Marshal(volumes)
 	root["extraVolumeMounts"], _ = json.Marshal(mounts)
 	root["extraEnv"], _ = json.Marshal(env)
@@ -110,7 +111,7 @@ func setCredentialAnnotation(root map[string]json.RawMessage, hash string) error
 	if annotations == nil {
 		annotations = map[string]string{}
 	}
-	annotations["open-control-plane.io/mcp-credential-hash"] = hash
+	annotations[remoteplacement.CredentialHashAnnotation] = hash
 	root["podAnnotations"], _ = json.Marshal(annotations)
 	return nil
 }

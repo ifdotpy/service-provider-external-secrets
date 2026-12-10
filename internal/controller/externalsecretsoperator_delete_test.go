@@ -27,6 +27,7 @@ import (
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
 	"github.com/openmcp-project/controller-utils/pkg/clusters"
 	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/clusteraccess"
+	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -40,7 +41,7 @@ import (
 )
 
 func TestDeletionReportsOrphanCleanupResult(t *testing.T) {
-	for _, placement := range []Placement{PlacementMCP, PlacementPlatform} {
+	for _, placement := range []remoteplacement.Placement{remoteplacement.PlacementMCP, remoteplacement.PlacementPlatform} {
 		for _, fail := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/fail=%t", placement, fail), func(t *testing.T) {
 				scheme := runtime.NewScheme()

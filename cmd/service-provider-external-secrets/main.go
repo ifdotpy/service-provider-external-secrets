@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openmcp-project/service-provider-external-secrets/internal/onboarding"
+	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 
 	flag "github.com/spf13/pflag"
 
@@ -158,9 +158,9 @@ func main() {
 		os.Args = append([]string{os.Args[0]}, os.Args[2:]...)
 	}
 
-	flag.StringVar(&controllerClusterName, "service-controller-cluster", string(controller.PlacementMCP), "Cluster where service controllers run: mcp or platform")
+	flag.StringVar(&controllerClusterName, "service-controller-cluster", string(remoteplacement.PlacementMCP), "Cluster where service controllers run: mcp or platform")
 	flag.Parse()
-	controllerCluster := controller.Placement(controllerClusterName)
+	controllerCluster := remoteplacement.Placement(controllerClusterName)
 	if err := controllerCluster.Validate(); err != nil {
 		setupLog.Error(err, "invalid controller cluster")
 		os.Exit(1)
@@ -319,7 +319,7 @@ func main() {
 	}
 	// end sp specifics
 
-	mgr, multiMgr, err := onboarding.NewManagers(platformCluster, onboardingCluster, podNamespace, onboardingSecretLabel, ctrl.Options{
+	mgr, multiMgr, err := remoteplacement.NewOnboardingManagers(platformCluster, onboardingCluster, podNamespace, onboardingSecretLabel, ctrl.Options{
 		Scheme:                 onboardingScheme,
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,
@@ -395,7 +395,7 @@ func main() {
 		AdvancedClusterAccessReconciler(clusterAccessReconciler).
 		AdditionalDataGenerators(externalsecrets.ResolveEsoNamespace)
 	if multiMgr != nil {
-		spr := reconcilerBuilder.MulticlusterAccessKey(onboarding.RegisteredNamespaceAccessKey).MustBuildMulticluster()
+		spr := reconcilerBuilder.MulticlusterAccessKey(remoteplacement.RegisteredNamespaceAccessKey).MustBuildMulticluster()
 		err = spr.SetupWithMulticlusterManager(multiMgr, providerName)
 	} else {
 		spr := reconcilerBuilder.OnboardingCluster(onboardingCluster).MustBuild()
