@@ -31,6 +31,7 @@ import (
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
 	"github.com/openmcp-project/controller-utils/pkg/clusters"
+	"github.com/openmcp-project/controller-utils/pkg/controller/smartrequeue"
 	crdutil "github.com/openmcp-project/controller-utils/pkg/crds"
 	"github.com/openmcp-project/controller-utils/pkg/logging"
 	clustersv1alpha1 "github.com/openmcp-project/openmcp-operator/api/clusters/v1alpha1"
@@ -358,7 +359,7 @@ func main() {
 		}, nil
 	}).
 		WithNamespaceGenerator(advanced.DefaultNamespaceGeneratorForMCP).
-		WithTokenAccessGenerator(externalsecrets.TokenAccesGenerator).
+		WithTokenAccessGenerator(externalsecrets.TokenAccessGenerator).
 		WithScheme(mcpScheme).
 		Build()
 
@@ -391,6 +392,7 @@ func main() {
 			PlatformCluster:   platformCluster,
 			PodNamespace:      podNamespace,
 			Placement:         controllerCluster,
+			Requeue:           smartrequeue.NewStore(2*time.Second, 5*time.Minute, 2),
 		}).
 		AdvancedClusterAccessReconciler(clusterAccessReconciler).
 		AdditionalDataGenerators(externalsecrets.ResolveEsoNamespace)

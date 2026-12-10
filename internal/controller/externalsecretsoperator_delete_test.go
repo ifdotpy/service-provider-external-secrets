@@ -26,6 +26,8 @@ import (
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
 	"github.com/openmcp-project/controller-utils/pkg/clusters"
+	"github.com/openmcp-project/controller-utils/pkg/controller/smartrequeue"
+	"github.com/openmcp-project/extensibility-utils/pkg/objectmanager"
 	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/clusteraccess"
 	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 	corev1 "k8s.io/api/core/v1"
@@ -37,7 +39,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	api "github.com/openmcp-project/service-provider-external-secrets/api/v1alpha1"
-	"github.com/openmcp-project/service-provider-external-secrets/pkg/externalsecrets"
 )
 
 func TestDeletionReportsOrphanCleanupResult(t *testing.T) {
@@ -64,7 +65,12 @@ func TestDeletionReportsOrphanCleanupResult(t *testing.T) {
 					},
 				}).Build()
 				cluster := clusters.NewTestClusterFromClient("test", cli).WithRESTConfig(&rest.Config{Host: "https://test.invalid"})
-				reconciler := ExternalSecretsOperatorReconciler{PlatformCluster: cluster, PodNamespace: "provider", Placement: placement}
+				reconciler := ExternalSecretsOperatorReconciler{
+					PlatformCluster: cluster,
+					PodNamespace:    "provider",
+					Placement:       placement,
+					Requeue:         smartrequeue.NewStore(time.Second, time.Minute, 2),
+				}
 				now := metav1.Now()
 				obj := &api.ExternalSecretsOperator{ObjectMeta: metav1.ObjectMeta{Name: "default", Namespace: "tenant", DeletionTimestamp: &now}}
 				obj.Spec.Version = "test"
@@ -74,7 +80,7 @@ func TestDeletionReportsOrphanCleanupResult(t *testing.T) {
 				if calls == 0 {
 					t.Fatal("orphan cleaner was not reached")
 				}
-				if fail && !errors.Is(err, externalsecrets.ErrOrphanCleanup) {
+				if fail && !errors.Is(err, objectmanager.ErrCleanup) {
 					t.Fatalf("expected orphan cleanup failure, got result=%+v, error=%v", result, err)
 				}
 				if !fail && (err != nil || result.RequeueAfter != 0) {

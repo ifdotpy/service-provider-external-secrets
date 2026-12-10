@@ -16,6 +16,7 @@ package externalsecrets
 import (
 	"context"
 
+	"github.com/openmcp-project/extensibility-utils/pkg/objectmanager"
 	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,8 +28,8 @@ const RemoteCredentialName = "sp-eso-mcp-access"
 
 // ManageMCPCredential copies the MCP credential without changing its API target.
 // Helm must uninstall the controllers before this credential can be removed.
-func ManageMCPCredential(cluster ManagedCluster, source client.Client, key client.ObjectKey) ManagedObject {
-	object := NewManagedObject(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: RemoteCredentialName, Namespace: cluster.GetDefaultNamespace()}}, ManagedObjectContext{
+func ManageMCPCredential(cluster objectmanager.Cluster, source client.Client, key client.ObjectKey) objectmanager.Object {
+	object := objectmanager.NewObject(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: RemoteCredentialName, Namespace: cluster.DefaultNamespace()}}, objectmanager.ObjectConfig{
 		ReconcileFunc: func(ctx context.Context, object client.Object) error {
 			data, _, err := remoteplacement.ReadCredential(ctx, source, key)
 			if err != nil {
@@ -38,7 +39,7 @@ func ManageMCPCredential(cluster ManagedCluster, source client.Client, key clien
 			secret.Type = corev1.SecretTypeOpaque
 			secret.Data = map[string][]byte{remoteplacement.KubeconfigSecretKey: data}
 			return nil
-		}, DeletionPolicy: Delete, StatusFunc: SimpleStatus,
+		}, DeletionPolicy: objectmanager.Delete, StatusFunc: objectmanager.SimpleStatus,
 	})
 	cluster.AddObject(object)
 	return object

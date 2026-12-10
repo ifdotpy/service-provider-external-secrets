@@ -18,11 +18,11 @@ import (
 	"testing"
 
 	controllerclusters "github.com/openmcp-project/controller-utils/pkg/clusters"
+	"github.com/openmcp-project/extensibility-utils/pkg/objectmanager"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
@@ -34,10 +34,10 @@ func TestMCPCredentialCopyAndRotation(t *testing.T) {
 	original := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "access", Namespace: "platform"}, Data: map[string][]byte{"kubeconfig": []byte("first"), "unrelated": []byte("not copied")}}
 	source := fake.NewClientBuilder().WithScheme(scheme).WithObjects(original).Build()
 	workload := fake.NewClientBuilder().WithScheme(scheme).Build()
-	cluster := NewManagedCluster(controllerclusters.NewTestClusterFromClient("workload", workload), &rest.Config{}, "tenant", WorkloadCluster)
+	cluster := objectmanager.NewCluster(controllerclusters.NewTestClusterFromClient("workload", workload), "tenant", objectmanager.PlatformCluster)
 	credential := ManageMCPCredential(cluster, source, client.ObjectKeyFromObject(original))
 	require.NoError(t, credential.Reconcile(ctx))
-	target := credential.GetObject().(*corev1.Secret)
+	target := credential.ClientObject().(*corev1.Secret)
 	require.Equal(t, "tenant", target.Namespace)
 	require.Equal(t, map[string][]byte{"kubeconfig": []byte("first")}, target.Data)
 	original.Data["kubeconfig"] = []byte("rotated")
